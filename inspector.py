@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""gguf-inspector — inspector de metadados de arquivos GGUF, sem GPU.
+"""gguf-inspector — GGUF file metadata inspector, no GPU.
 
-Lê apenas o cabeçalho e os metadados de um arquivo GGUF (magic, versão,
-contagem de tensores, pares chave/valor de metadados e o índice de tensores)
-e apresenta um resumo legível ou JSON.
+Reads only the header and metadata of a GGUF file (magic, version,
+tensor count, metadata key/value pairs and the tensor index)
+and shows a readable summary or JSON.
 
-Não faz inferência, não carrega os pesos dos tensores na memória e não
-precisa de GPU. Apenas a biblioteca padrão do Python é usada.
+No inference, no tensor weights loaded into memory, no GPU needed.
+Python standard library only.
 
-Uso:
-    python inspector.py modelo.gguf
-    python inspector.py modelo.gguf --json
-    python inspector.py modelo.gguf --metadata   # lista todos os metadados
+Usage:
+    python inspector.py model.gguf
+    python inspector.py model.gguf --json
+    python inspector.py model.gguf --metadata   # lists all metadata
 """
 
 import argparse
@@ -21,7 +21,7 @@ import struct
 import sys
 from collections import Counter
 
-# Tipos de valor de metadados GGUF (especificação GGUF).
+# GGUF metadata value types (GGUF specification).
 VALUE_TYPES = {
     0: "uint8",
     1: "int8",
@@ -38,7 +38,7 @@ VALUE_TYPES = {
     12: "float64",
 }
 
-# Formatos struct (little-endian) dos tipos escalares de metadados.
+# struct formats (little-endian) of the scalar metadata types.
 _SCALAR_FORMATS = {
     0: ("<B", 1),   # uint8
     1: ("<b", 1),   # int8
@@ -53,9 +53,9 @@ _SCALAR_FORMATS = {
     12: ("<d", 8),  # float64
 }
 
-# Tipos de tensor GGUF (ggml_type) e, quando conhecidos, o tamanho do bloco:
-# (elementos por bloco, bytes por bloco). Usado só para estimar o tamanho
-# dos dados dos tensores; tipos desconhecidos ficam sem estimativa.
+# GGUF tensor types (ggml_type) and, when known, the block size:
+# (elements per block, bytes per block). Only used to estimate the
+# tensor data size; unknown types get no estimate.
 TENSOR_TYPES = {
     0: ("F32", 1, 4),
     1: ("F16", 1, 2),
@@ -90,7 +90,7 @@ TENSOR_TYPES = {
     30: ("BF16", 1, 2),
 }
 
-# general.file_type -> descrição (valores definidos pela especificação GGUF).
+# general.file_type -> description (values defined by the GGUF specification).
 FILE_TYPES = {
     0: "ALL_F32",
     1: "MOSTLY_F16",
@@ -136,11 +136,11 @@ FILE_TYPES = {
 
 
 class GGUFError(ValueError):
-    """Arquivo inválido, truncado ou fora do formato GGUF suportado."""
+    """Invalid, truncated file, or outside the supported GGUF format."""
 
 
 class _Reader:
-    """Leitor sequencial little-endian sobre bytes em memória."""
+    """Sequential little-endian reader over in-memory bytes."""
 
     def __init__(self, data: bytes):
         self._data = data
@@ -153,8 +153,8 @@ class _Reader:
     def read(self, size: int) -> bytes:
         if size < 0 or self._pos + size > len(self._data):
             raise GGUFError(
-                f"arquivo truncado: tentou ler {size} bytes na posição "
-                f"{self._pos} de {len(self._data)} bytes"
+                f"truncated file: tried to read {size} bytes at position "
+                f"{self._pos} of {len(self._data)} bytes"
             )
         chunk = self._data[self._pos:self._pos + size]
         self._pos += size
@@ -170,7 +170,7 @@ class _Reader:
         return raw.decode("utf-8", errors="replace")
 
     def read_value(self, value_type: int):
-        """Lê um valor de metadado do tipo indicado."""
+        """Reads a metadata value of the given type."""
         if value_type == 8:  # string
             return self.read_string()
         if value_type == 9:  # array
@@ -180,7 +180,7 @@ class _Reader:
         if value_type in _SCALAR_FORMATS:
             fmt, _size = _SCALAR_FORMATS[value_type]
             return self.unpack(fmt)
-        raise GGUFError(f"tipo de valor de metadado desconhecido: {value_type}")
+        raise GGUFError(f"unknown metadata value type: {value_type}")
 
 
 def _num_elements(dimensions) -> int:
@@ -191,11 +191,11 @@ def _num_elements(dimensions) -> int:
 
 
 def parse_gguf(path: str, max_header_bytes: int = 64 * 1024 * 1024) -> dict:
-    """Lê o cabeçalho, os metadados e o índice de tensores de um GGUF.
+    """Reads the header, metadata and tensor index of a GGUF.
 
-    Lê no máximo ``max_header_bytes`` do início do arquivo (o padrão, 64 MB,
-    cobre o cabeçalho de qualquer modelo real; os pesos, que ficam depois,
-    nunca são lidos). Retorna um dicionário com os dados extraídos.
+    Reads at most ``max_header_bytes`` from the start of the file (the
+    default, 64 MB, covers the header of any real model; the weights,
+    which come after, are never read). Returns a dict with the extracted data.
     """
     file_size = os.path.getsize(path)
     with open(path, "rb") as fh:
@@ -206,14 +206,14 @@ def parse_gguf(path: str, max_header_bytes: int = 64 * 1024 * 1024) -> dict:
     magic = reader.read(4)
     if magic != b"GGUF":
         raise GGUFError(
-            f"magic inválido: esperado b'GGUF', encontrado {magic!r}"
+            f"invalid magic: expected b'GGUF', found {magic!r}"
         )
 
     version = reader.unpack("<I")
     if version not in (2, 3):
-        raise GGUFError(f"versão GGUF não suportada: {version} (suportadas: 2 e 3)")
+        raise GGUFError(f"unsupported GGUF version: {version} (supported: 2 and 3)")
 
-    # Na v3 as contagens são uint64; na v2, uint32.
+    # In v3 the counts are uint64; in v2, uint32.
     count_fmt = "<Q" if version == 3 else "<I"
     tensor_count = reader.unpack(count_fmt)
     metadata_kv_count = reader.unpack(count_fmt)
@@ -223,7 +223,7 @@ def parse_gguf(path: str, max_header_bytes: int = 64 * 1024 * 1024) -> dict:
         key = reader.read_string()
         value_type = reader.unpack("<I")
         if value_type not in VALUE_TYPES:
-            raise GGUFError(f"tipo de valor de metadado desconhecido: {value_type}")
+            raise GGUFError(f"unknown metadata value type: {value_type}")
         metadata[key] = reader.read_value(value_type)
 
     tensors = []
@@ -258,7 +258,7 @@ def _summarize(path, file_size, version, metadata, tensors) -> dict:
     type_counts = Counter(t["type"] for t in tensors)
     total_elements = sum(t["elements"] for t in tensors)
 
-    # Tamanho estimado dos dados dos tensores (só para tipos conhecidos).
+    # Estimated tensor data size (only for known types).
     tensor_data_bytes = 0
     tensor_data_known = True
     for tensor in tensors:
@@ -268,7 +268,7 @@ def _summarize(path, file_size, version, metadata, tensors) -> dict:
         if block_elems is None:
             tensor_data_known = False
             continue
-        blocks = -(-tensor["elements"] // block_elems)  # teto da divisão
+        blocks = -(-tensor["elements"] // block_elems)  # ceiling division
         tensor_data_bytes += blocks * block_bytes
 
     file_type = metadata.get("general.file_type")
@@ -320,63 +320,63 @@ def _human_size(num_bytes: int) -> str:
 
 def _fmt(value) -> str:
     if value is None:
-        return "não informado no metadata"
+        return "not provided in metadata"
     if isinstance(value, float):
         return repr(value)
     return str(value)
 
 
 def format_summary(info: dict, show_metadata: bool = False) -> str:
-    """Resumo legível do resultado de :func:`parse_gguf`."""
+    """Readable summary of the :func:`parse_gguf` result."""
     lines = [
-        f"Arquivo: {info['file']} ({info['file_size_human']})",
-        f"Formato: GGUF v{info['gguf_version']}",
-        f"Arquitetura: {_fmt(info['architecture'])}",
-        f"Nome do modelo: {_fmt(info['name'])}",
-        "Quantização (general.file_type): "
+        f"File: {info['file']} ({info['file_size_human']})",
+        f"Format: GGUF v{info['gguf_version']}",
+        f"Architecture: {_fmt(info['architecture'])}",
+        f"Model name: {_fmt(info['name'])}",
+        "Quantization (general.file_type): "
         f"{_fmt(info['file_type_name'])}"
-        + (f" (valor {info['file_type']})" if info["file_type"] is not None else ""),
-        f"Versão da quantização: {_fmt(info['quantization_version'])}",
+        + (f" (value {info['file_type']})" if info["file_type"] is not None else ""),
+        f"Quantization version: {_fmt(info['quantization_version'])}",
         "",
-        "Contexto e estrutura:",
+        "Context and structure:",
         f"  context_length: {_fmt(info['context_length'])}",
         f"  embedding_length: {_fmt(info['embedding_length'])}",
-        f"  block_count (camadas): {_fmt(info['block_count'])}",
+        f"  block_count (layers): {_fmt(info['block_count'])}",
         f"  feed_forward_length: {_fmt(info['feed_forward_length'])}",
         f"  attention.head_count: {_fmt(info['attention_head_count'])}",
         f"  attention.head_count_kv: {_fmt(info['attention_head_count_kv'])}",
         f"  rope.dimension_count: {_fmt(info['rope_dimension_count'])}",
         f"  rope.freq_base: {_fmt(info['rope_freq_base'])}",
         "",
-        "Vocabulário / tokenizer:",
-        f"  modelo do tokenizer: {_fmt(info['tokenizer_model'])}",
+        "Vocabulary / tokenizer:",
+        f"  tokenizer model: {_fmt(info['tokenizer_model'])}",
         f"  tokens (tokenizer.ggml.tokens): {_fmt(info['tokenizer_token_count'])}",
         f"  bos_token_id: {_fmt(info['tokenizer_bos_token_id'])}",
         f"  eos_token_id: {_fmt(info['tokenizer_eos_token_id'])}",
         "",
-        "Tensores:",
-        f"  quantidade: {info['tensor_count']}",
-        f"  parâmetros totais (soma dos elementos): {_fmt(info['total_parameters'])}",
-        "  tipos: "
+        "Tensors:",
+        f"  count: {info['tensor_count']}",
+        f"  total parameters (sum of elements): {_fmt(info['total_parameters'])}",
+        "  types: "
         + (
             ", ".join(f"{name} x{count}" for name, count in info["tensor_types"].items())
-            if info["tensor_types"] else "não informado"
+            if info["tensor_types"] else "not provided"
         ),
-        "  tamanho estimado dos dados dos tensores: "
+        "  estimated tensor data size: "
         f"{_fmt(info['tensor_data_human_estimated'])}",
     ]
     if show_metadata:
-        lines += ["", "Metadados (todos):"]
+        lines += ["", "Metadata (all):"]
         for key in sorted(info["metadata"]):
             value = info["metadata"][key]
             if isinstance(value, list) and len(value) > 10:
-                value = f"<lista com {len(value)} itens> {value[:10]!r} ..."
+                value = f"<list with {len(value)} items> {value[:10]!r} ..."
             lines.append(f"  {key} = {value!r}")
     return "\n".join(lines)
 
 
 def _public_json(info: dict) -> dict:
-    """Versão JSON: metadados completos, mas sem a lista bruta de tensores."""
+    """JSON version: full metadata, but without the raw tensor list."""
     data = {key: value for key, value in info.items() if key != "tensors"}
     data["tensors"] = [
         {
@@ -392,27 +392,27 @@ def _public_json(info: dict) -> dict:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
-        description="Inspector de metadados de arquivos GGUF (sem GPU, sem inferência)."
+        description="GGUF file metadata inspector (no GPU, no inference)."
     )
-    parser.add_argument("file", help="caminho do arquivo .gguf")
-    parser.add_argument("--json", action="store_true", help="imprime o resultado em JSON")
+    parser.add_argument("file", help=".gguf file path")
+    parser.add_argument("--json", action="store_true", help="prints the result as JSON")
     parser.add_argument(
         "--metadata", action="store_true",
-        help="no resumo legível, lista também todos os metadados",
+        help="in the readable summary, also lists all metadata",
     )
     args = parser.parse_args(argv)
 
     if not os.path.isfile(args.file):
-        print(f"erro: arquivo não encontrado: {args.file}", file=sys.stderr)
+        print(f"error: file not found: {args.file}", file=sys.stderr)
         return 2
 
     try:
         info = parse_gguf(args.file)
     except GGUFError as exc:
-        print(f"erro: {exc}", file=sys.stderr)
+        print(f"error: {exc}", file=sys.stderr)
         return 2
     except OSError as exc:
-        print(f"erro: não foi possível ler o arquivo: {exc}", file=sys.stderr)
+        print(f"error: could not read the file: {exc}", file=sys.stderr)
         return 2
 
     if args.json:

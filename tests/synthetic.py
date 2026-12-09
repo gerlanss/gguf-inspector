@@ -1,22 +1,22 @@
-"""Construtor de um arquivo GGUF sintético mínimo, para testes.
+"""Builder for a minimal synthetic GGUF file, for tests.
 
-Gera um GGUF v3 válido com metadados conhecidos (arquitetura llama,
-contexto, tokenizer, etc.) e dois tensores no índice — sem dados de pesos
-(o inspector só lê cabeçalho/metadados/índice de tensores, então o arquivo
-termina após o índice). Não é um modelo real: não serve para inferência.
+Generates a valid GGUF v3 with known metadata (llama architecture,
+context, tokenizer, etc.) and two tensors in the index — with no weight
+data (the inspector only reads header/metadata/tensor index, so the file
+ends after the index). Not a real model: not usable for inference.
 """
 
 import struct
 from pathlib import Path
 
-# Tipos de valor de metadados GGUF usados aqui.
+# GGUF metadata value types used here.
 VT_UINT32 = 4
 VT_INT32 = 5
 VT_FLOAT32 = 6
 VT_STRING = 8
 VT_ARRAY = 9
 
-# Tipos de tensor GGUF usados aqui.
+# GGUF tensor types used here.
 TENSOR_F32 = 0
 TENSOR_Q4_0 = 2
 
@@ -53,10 +53,10 @@ def _value(value_type, value):
                 out += struct.pack("<i", item)
             elif elem_type == VT_UINT32:
                 out += _u32(item)
-            else:  # pragma: no cover - só os tipos acima são usados aqui
-                raise ValueError(f"tipo de array não suportado: {elem_type}")
+            else:  # pragma: no cover - only the types above are used here
+                raise ValueError(f"unsupported array type: {elem_type}")
         return out
-    raise ValueError(f"tipo de valor não suportado: {value_type}")
+    raise ValueError(f"unsupported value type: {value_type}")
 
 
 def _kv(key, value_type, value):
@@ -72,10 +72,10 @@ def _tensor_info(name, dimensions, tensor_type, offset):
 
 
 def build_synthetic_gguf_bytes():
-    """Retorna os bytes de um GGUF v3 sintético mínimo."""
+    """Returns the bytes of a minimal synthetic GGUF v3."""
     metadata = b"".join([
         _kv("general.architecture", VT_STRING, "llama"),
-        _kv("general.name", VT_STRING, "Modelo Sintetico de Teste"),
+        _kv("general.name", VT_STRING, "Synthetic Test Model"),
         _kv("general.file_type", VT_UINT32, 2),  # MOSTLY_Q4_0
         _kv("general.quantization_version", VT_UINT32, 2),
         _kv("llama.context_length", VT_UINT32, 4096),
@@ -97,8 +97,8 @@ def build_synthetic_gguf_bytes():
     ])
     metadata_kv_count = 18
 
-    # token_embd.weight: 2048 x 5 elementos em Q4_0 (32 elem/bloco, 18 B/bloco)
-    # -> 10240 elementos = 320 blocos x 18 B = 5760 bytes de dados.
+    # token_embd.weight: 2048 x 5 elements in Q4_0 (32 elem/block, 18 B/block)
+    # -> 10240 elements = 320 blocks x 18 B = 5760 bytes of data.
     tensors = b"".join([
         _tensor_info("token_embd.weight", [2048, 5], TENSOR_Q4_0, 0),
         _tensor_info("blk.0.attn_norm.weight", [2048], TENSOR_F32, 5760),
@@ -110,7 +110,7 @@ def build_synthetic_gguf_bytes():
 
 
 def build_synthetic_gguf(path):
-    """Escreve o GGUF sintético em `path` e retorna o caminho."""
+    """Writes the synthetic GGUF to `path` and returns the path."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(build_synthetic_gguf_bytes())

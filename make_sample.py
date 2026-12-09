@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Gera samples/sintetico.gguf — o GGUF sintético mínimo usado nos testes.
+"""Generates samples/sintetico.gguf — the minimal synthetic GGUF used in tests.
 
-Uso: python3 make_sample.py
+Usage: python3 make_sample.py
 """
 
 import sys
@@ -14,4 +14,4 @@ from synthetic import build_synthetic_gguf  # noqa: E402
 
 if __name__ == "__main__":
     out = build_synthetic_gguf(HERE / "samples" / "sintetico.gguf")
-    print(f"Gerado: {out} ({out.stat().st_size} bytes)")
+    print(f"Generated: {out} ({out.stat().st_size} bytes)")

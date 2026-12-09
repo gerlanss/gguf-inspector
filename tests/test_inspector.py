@@ -1,8 +1,8 @@
-"""Testes do gguf-inspector.
+"""gguf-inspector tests.
 
-Usa um GGUF sintético mínimo e válido (tests/synthetic.py) e verifica os
-campos extraídos pelo inspector, a saída JSON, o resumo legível e os erros
-para arquivos inválidos/truncados. Não baixa nada nem precisa de GPU.
+Uses a minimal valid synthetic GGUF (tests/synthetic.py) and checks the
+fields extracted by the inspector, the JSON output, the readable summary
+and the errors for invalid/truncated files. Downloads nothing, needs no GPU.
 """
 
 import json
@@ -39,7 +39,7 @@ class TestSyntheticGGUF(unittest.TestCase):
         info = parse_gguf(str(self.gguf))
         self.assertEqual(info["gguf_version"], 3)
         self.assertEqual(info["architecture"], "llama")
-        self.assertEqual(info["name"], "Modelo Sintetico de Teste")
+        self.assertEqual(info["name"], "Synthetic Test Model")
         self.assertEqual(info["file_type"], 2)
         self.assertEqual(info["file_type_name"], "MOSTLY_Q4_0")
         self.assertEqual(info["quantization_version"], 2)
@@ -55,7 +55,7 @@ class TestSyntheticGGUF(unittest.TestCase):
         self.assertEqual(info["tokenizer_token_count"], 5)
         self.assertEqual(info["tokenizer_bos_token_id"], 1)
         self.assertEqual(info["tokenizer_eos_token_id"], 2)
-        # Metadados brutos: array de strings e array de int32 preservados.
+        # Raw metadata: string array and int32 array preserved.
         self.assertEqual(
             info["metadata"]["tokenizer.ggml.tokens"],
             ["<unk>", "<s>", "</s>", "olá", "mundo"],
@@ -71,9 +71,9 @@ class TestSyntheticGGUF(unittest.TestCase):
         info = parse_gguf(str(self.gguf))
         self.assertEqual(info["tensor_count"], 2)
         self.assertEqual(info["tensor_types"], {"F32": 1, "Q4_0": 1})
-        # Parâmetros: 2048*5 (token_embd) + 2048 (attn_norm) = 12288.
+        # Parameters: 2048*5 (token_embd) + 2048 (attn_norm) = 12288.
         self.assertEqual(info["total_parameters"], 12288)
-        # Dados: Q4_0 10240 elem -> 320 blocos x 18 B = 5760 B;
+        # Data: Q4_0 10240 elem -> 320 blocks x 18 B = 5760 B;
         # F32 2048 elem x 4 B = 8192 B; total 13952 B.
         self.assertEqual(info["tensor_data_bytes_estimated"], 13952)
         names = [t["name"] for t in info["tensors"]]
@@ -85,12 +85,12 @@ class TestSyntheticGGUF(unittest.TestCase):
     def test_cli_human_summary(self):
         r = run_inspector(self.gguf)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("Arquitetura: llama", r.stdout)
+        self.assertIn("Architecture: llama", r.stdout)
         self.assertIn("MOSTLY_Q4_0", r.stdout)
         self.assertIn("context_length: 4096", r.stdout)
-        self.assertIn("block_count (camadas): 12", r.stdout)
+        self.assertIn("block_count (layers): 12", r.stdout)
         self.assertIn("tokens (tokenizer.ggml.tokens): 5", r.stdout)
-        self.assertIn("quantidade: 2", r.stdout)
+        self.assertIn("count: 2", r.stdout)
         self.assertIn("Q4_0 x1", r.stdout)
         self.assertIn("F32 x1", r.stdout)
 
@@ -117,7 +117,7 @@ class TestSyntheticGGUF(unittest.TestCase):
     def test_missing_file(self):
         r = run_inspector(Path(self.tmp.name) / "nao-existe.gguf")
         self.assertEqual(r.returncode, 2)
-        self.assertIn("não encontrado", r.stderr)
+        self.assertIn("not found", r.stderr)
 
     def test_invalid_magic(self):
         bad = Path(self.tmp.name) / "ruim.gguf"
@@ -126,11 +126,11 @@ class TestSyntheticGGUF(unittest.TestCase):
             parse_gguf(str(bad))
         r = run_inspector(bad)
         self.assertEqual(r.returncode, 2)
-        self.assertIn("magic inválido", r.stderr)
+        self.assertIn("invalid magic", r.stderr)
 
     def test_truncated_file(self):
         short = Path(self.tmp.name) / "curto.gguf"
-        short.write_bytes(b"GGUF" + b"\x03\x00\x00\x00")  # só magic + versão
+        short.write_bytes(b"GGUF" + b"\x03\x00\x00\x00")  # only magic + version
         with self.assertRaises(GGUFError):
             parse_gguf(str(short))
 
@@ -143,12 +143,12 @@ class TestSyntheticGGUF(unittest.TestCase):
 
 @unittest.skipUnless(
     (HERE / "samples" / "stories260K.gguf").is_file(),
-    "samples/stories260K.gguf não baixado (ver README, seção 'Arquivo real')",
+    "samples/stories260K.gguf not downloaded (see README, 'Real file' section)",
 )
 class TestRealGGUF(unittest.TestCase):
-    """Teste com um GGUF real bem pequeno (TinyLlama stories260K, ~1,1 MB).
+    """Test with a very small real GGUF (TinyLlama stories260K, ~1.1 MB).
 
-    Valores verificados em 2026-12-09 contra o arquivo baixado de
+    Values checked on 2026-12-09 against the file downloaded from
     https://huggingface.co/ggml-org/models (tinyllamas/stories260K.gguf).
     """
 
@@ -162,7 +162,7 @@ class TestRealGGUF(unittest.TestCase):
         self.assertEqual(info["tokenizer_token_count"], 512)
         self.assertEqual(info["tensor_count"], 48)
         self.assertEqual(info["total_parameters"], 292800)
-        # Modelo antigo: general.file_type não existe no metadata.
+        # Old model: general.file_type does not exist in the metadata.
         self.assertIsNone(info["file_type_name"])
         r = run_inspector(HERE / "samples" / "stories260K.gguf", "--json")
         self.assertEqual(r.returncode, 0, r.stderr)
